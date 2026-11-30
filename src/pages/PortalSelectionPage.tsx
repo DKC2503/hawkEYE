@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import logoImg from '../assets/logo_cropped.png';
 import titleImg from '../assets/Title_clean.png';
-import { TeamSection } from '../components/team/TeamSection';
+import landingVideo from '../../video_opening_animation/video_ui.mp4';
+import { ProjectDescriptionSection } from '../components/landing/ProjectDescriptionSection';
 
 const FadeIn: React.FC<{ children: React.ReactNode, delay: number, duration?: number, className?: string }> = ({ children, delay, duration = 1000, className = "" }) => {
   const [visible, setVisible] = useState(false);
@@ -85,13 +86,58 @@ export const PortalSelectionPage: React.FC = () => {
   const navigate = useNavigate();
   const [hoveredPortal, setHoveredPortal] = useState<string | null>(null);
   const [clickedPortal, setClickedPortal] = useState<string | null>(null);
+  const [videoError, setVideoError] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.play().catch(e => console.error("Video playback failed on mount:", e));
-    }
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updatePreference = (event: MediaQueryListEvent) => {
+      setPrefersReducedMotion(event.matches);
+    };
+    mediaQuery.addEventListener('change', updatePreference);
+    return () => mediaQuery.removeEventListener('change', updatePreference);
   }, []);
+
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl || prefersReducedMotion || videoError) return;
+
+    videoEl.defaultMuted = true;
+    videoEl.muted = true;
+
+    let gestureHandler: (() => void) | null = null;
+    const removeGestureListeners = () => {
+      if (!gestureHandler) return;
+      window.removeEventListener('pointerdown', gestureHandler);
+      window.removeEventListener('keydown', gestureHandler);
+      gestureHandler = null;
+    };
+
+    const playPromise = videoEl.play();
+    if (playPromise !== undefined) {
+      playPromise.catch(() => {
+        gestureHandler = () => {
+          removeGestureListeners();
+          videoEl.muted = true;
+          videoEl.play().catch(() => {
+            // Gracefully retain first frame / fallback backdrop if playback remains restricted
+          });
+        };
+        window.addEventListener('pointerdown', gestureHandler, { once: true, passive: true });
+        window.addEventListener('keydown', gestureHandler, { once: true, passive: true });
+      });
+    }
+
+    return () => {
+      removeGestureListeners();
+      videoEl.pause();
+    };
+  }, [prefersReducedMotion, videoError]);
 
   const portals = [
     { id: 'citizen', num: '01', role: 'SEE', title: 'CITIZEN', hover: 'Report. Support. Track.', accent: 'bg-[#fbbf24]', path: '/citizen', delay: 1000 },
@@ -122,7 +168,7 @@ export const PortalSelectionPage: React.FC = () => {
 
   return (
     <div 
-      className="relative w-full h-auto min-h-[100dvh] overflow-x-clip overflow-y-auto bg-black text-white flex flex-col"
+      className="relative w-full h-auto min-h-[100dvh] overflow-x-clip overflow-y-auto bg-[#02050b] text-white flex flex-col"
       style={{
         fontFamily: "'Inter', sans-serif",
         WebkitFontSmoothing: 'antialiased',
@@ -130,63 +176,53 @@ export const PortalSelectionPage: React.FC = () => {
       }}
     >
       
-      {/* Z-INDEX 0: Background Video */}
-      <video
-        ref={videoRef}
-        className={`video-cinematic-motion fixed md:absolute inset-0 w-full h-full object-cover transition-transform duration-[10000ms] ease-out ${clickedPortal ? 'scale-110' : ''}`}
-        src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260403_050628_c4e32401-fab4-4a27-b7a8-6e9291cd5959.mp4"
-        autoPlay
-        loop
-        muted
-        playsInline
-        preload="auto"
-        onError={(e) => console.error('Video error:', e)}
-        style={{ 
+      {/* Z-INDEX 0: Fixed Viewport Hometown Video Background & Static Fallback */}
+      <div
+        className="fixed inset-0 w-full h-full pointer-events-none select-none overflow-hidden"
+        aria-hidden="true"
+        style={{
           zIndex: 0,
-          filter: 'brightness(0.62) contrast(1.12) saturate(0.78) hue-rotate(8deg)',
+          background: 'radial-gradient(ellipse at 68% 35%, #0a1e34 0%, #040c18 52%, #02050b 100%)',
         }}
-      />
-      
-      {/* Z-INDEX 1: NIGHT COLOR GRADE */}
-      <div 
-        className="fixed md:absolute inset-0 pointer-events-none" 
-        style={{
-          zIndex: 1,
-          background: 'linear-gradient(135deg, rgba(2, 8, 20, 0.42) 0%, rgba(3, 28, 54, 0.24) 45%, rgba(0, 82, 130, 0.10) 100%)',
-          mixBlendMode: 'multiply',
-          opacity: 0.72
-        }} 
-      />
+      >
+        {!prefersReducedMotion && !videoError && (
+          <video
+            ref={videoRef}
+            className={`w-full h-full object-cover transition-transform duration-[10000ms] ease-out ${clickedPortal ? 'scale-110' : ''}`}
+            src={landingVideo}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="auto"
+            onError={() => setVideoError(true)}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              pointerEvents: 'none',
+            }}
+          />
+        )}
 
-      {/* Z-INDEX 2: BLUE-HOUR ATMOSPHERE */}
-      <div 
-        className="fixed md:absolute inset-0 pointer-events-none" 
-        style={{
-          zIndex: 2,
-          background: 'radial-gradient(ellipse at 72% 38%, rgba(60, 160, 220, 0.12), transparent 42%)',
-          mixBlendMode: 'screen',
-          opacity: 0.65
-        }} 
-      />
+        {/* Subtle Dark Navy/Black Cinematic Overlay */}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'linear-gradient(105deg, rgba(2, 7, 18, 0.56) 0%, rgba(3, 14, 30, 0.34) 50%, rgba(2, 8, 20, 0.44) 100%)',
+          }}
+        />
 
-      {/* Z-INDEX 3: VIGNETTE */}
-      <div 
-        className="fixed md:absolute inset-0 pointer-events-none" 
-        style={{
-          zIndex: 3,
-          background: 'radial-gradient(ellipse at center, transparent 42%, rgba(0, 5, 14, 0.22) 75%, rgba(0, 4, 12, 0.46) 100%)'
-        }} 
-      />
-
-      {/* Z-INDEX 4: OPTIONAL SLOW LIGHT SWEEP */}
-      <div 
-        className="fixed md:absolute inset-0 pointer-events-none sweep-animation" 
-        style={{
-          zIndex: 4,
-          background: 'linear-gradient(90deg, transparent 0%, rgba(80,180,255,0.035) 50%, transparent 100%)',
-          backgroundSize: '200% 100%',
-        }} 
-      />
+        {/* Localized Readability Vignette (Slightly Stronger Behind Headline Text) */}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'radial-gradient(ellipse at 26% 50%, rgba(2, 8, 20, 0.34) 0%, rgba(2, 8, 20, 0.10) 48%, rgba(0, 4, 12, 0.44) 100%)',
+          }}
+        />
+      </div>
 
       {/* Z-INDEX 10: ALL PAGE CONTENT */}
       <div className="relative z-10 flex flex-col h-auto min-h-[100dvh] w-full max-w-screen-2xl mx-auto p-4 md:p-12 lg:p-16 pb-[calc(40px+env(safe-area-inset-bottom))] md:pb-12 overflow-visible">
@@ -267,9 +303,18 @@ export const PortalSelectionPage: React.FC = () => {
                 return (
                   <FadeIn key={portal.id} delay={portal.delay} duration={800} className="w-full">
                     <div
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Enter ${portal.title} portal: ${portal.role} — ${portal.hover}`}
                       onMouseEnter={() => setHoveredPortal(portal.id)}
                       onMouseLeave={() => setHoveredPortal(null)}
                       onClick={() => handlePortalClick(portal.id, portal.path)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handlePortalClick(portal.id, portal.path);
+                        }
+                      }}
                       className={`liquid-glass group cursor-pointer relative flex items-center justify-between px-[36px] py-[28px] md:px-8 md:py-6 min-h-[170px] md:min-h-0 rounded-2xl transition-all duration-500 w-full overflow-hidden
                         ${isClicked ? 'scale-[1.03] opacity-100 bg-white/10' : ''}
                         ${isOtherClicked ? 'opacity-0 scale-95 pointer-events-none' : ''}
@@ -332,27 +377,13 @@ export const PortalSelectionPage: React.FC = () => {
         </div>
       </div>
       
-      {/* OUR TEAM SECTION */}
-      <TeamSection />
+      {/* PROJECT DESCRIPTION SECTION */}
+      <ProjectDescriptionSection />
 
       <style>{`
         @keyframes charFadeIn {
           from { opacity: 0; transform: translateX(-18px); }
           to { opacity: 1; transform: translateX(0); }
-        }
-        @keyframes scanSweep {
-          0% { background-position: 200% 0; }
-          100% { background-position: -100% 0; }
-        }
-        @keyframes cinematicCamera {
-          0% { transform: scale(1.00); }
-          100% { transform: scale(1.035); }
-        }
-        .video-cinematic-motion {
-          animation: cinematicCamera 20s ease-in-out infinite alternate;
-        }
-        .sweep-animation {
-          animation: scanSweep 15s linear infinite;
         }
         .cinematic-brand-island {
           background: linear-gradient(135deg, rgba(4, 10, 18, 0.78) 0%, rgba(7, 20, 34, 0.60) 52%, rgba(8, 34, 55, 0.46) 100%);
